@@ -35,7 +35,6 @@ let noopCount = 0;
 
 const boardEl = document.getElementById('board');
 const movesEl = document.getElementById('moves');
-const palletEl = document.getElementById('pallet');
 const newGameBtn = document.getElementById('new-game');
 const overlayEl = document.getElementById('overlay');
 const overlayMessageEl = document.getElementById('overlay-message');
@@ -170,8 +169,10 @@ function buildCell(){
     for(let r = 0; r < SIZE; r++){
         const row = [];
         for(let c = 0; c < SIZE; c++){
-            const el = document.createElement('div');
+            const el = document.createElement('button');
+            el.type = 'button';
             el.className = 'cell';
+            el.addEventListener('click', () => makeMove(board[r][c]));
             boardEl.appendChild(el);
             row.push(el);
         }
@@ -179,33 +180,15 @@ function buildCell(){
     }
 }
 
-function buildPallet(){
-    palletEl.innerHTML = '';
-    COLOR.forEach((color, i) =>{
-        const btn = document.createElement('button');
-        btn.type = 'button';
-        btn.className = 'swatch';
-        btn.style.background = color;
-        btn.setAttribute ('aria-label', 'Color ' + (i + 1));
-        btn.addEventListener('click', () =>
-            makeMove(i)
-        );
-        palletEl.appendChild(btn);
-    })
-}
-
-function updatePallet(){
-    const current = board[0][0]
-    Array.from(palletEl.children).forEach((btn,i) => {
-        btn.classList.toggle('active', i === current);
-        btn.setAttribute('aria-pressed', String(i === current));
-    });
-}
-
 function paint(){
+    const current = board[0][0];
     for(let r = 0; r < SIZE; r++){
         for(let c = 0; c < SIZE; c++){
-            cellEls[r][c].style.background = COLOR[board[r][c]];
+            const colorIndex = board[r][c];
+            const el = cellEls[r][c];
+            el.style.background = COLOR[colorIndex];
+            el.classList.toggle('current', colorIndex === current);
+            el.setAttribute('aria-label', 'Row ' + (r + 1) + ' Column ' + (c + 1) + ', Color ' + (colorIndex + 1));
         }
     }
 }
@@ -283,7 +266,6 @@ function makeMove(colorIndex){
     moves -= 1;
     movesEl.textContent = moves;
     paint();
-    updatePallet();
 
     const won = allFlooded();
     const done = won || moves === 0;
@@ -300,7 +282,6 @@ function newGame(){
     overlayEl.hidden = true;
     init();
     paint();
-    updatePallet();
     movesEl.textContent = moves;
     startSession();
     newGameBtn.focus();
@@ -328,9 +309,7 @@ document.addEventListener('keydown', (event) =>{
 document.addEventListener('DOMContentLoaded', () => {
     init();
     buildCell();
-    buildPallet();
     paint();
-    updatePallet();
     movesEl.textContent = moves;
     startSession();
 })

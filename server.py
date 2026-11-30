@@ -236,25 +236,28 @@ def session_rows(session_id: str):
     }
 
 
+NO_CACHE_HEADERS = {"Cache-Control": "no-cache"}
+
+
 @app.get("/dataanalysis")
 @app.get("/dataanalysis.html")
 def dataanalysis():
-    return FileResponse(BASE / "dataanalysis.html")
+    return FileResponse(BASE / "dataanalysis.html", headers=NO_CACHE_HEADERS)
 
 
 @app.get("/dataanalysis.js")
 def dataanalysis_js():
-    return FileResponse(BASE / "dataanalysis.js", media_type="application/javascript")
+    return FileResponse(BASE / "dataanalysis.js", media_type="application/javascript", headers=NO_CACHE_HEADERS)
 
 
 @app.get("/")
 def index():
-    return FileResponse(BASE/"index.html")
+    return FileResponse(BASE / "index.html", headers=NO_CACHE_HEADERS)
 
 @app.get("/style.css")
 def css():
-    return FileResponse(BASE/"style.css", media_type="text/css")
+    return FileResponse(BASE / "style.css", media_type="text/css", headers=NO_CACHE_HEADERS)
 
 @app.get("/script.js")
 def js():
-    return FileResponse(BASE/"script.js", media_type="application/javascript")
+    return FileResponse(BASE / "script.js", media_type="application/javascript", headers=NO_CACHE_HEADERS)
