@@ -5,7 +5,7 @@
     	<meta name="viewport" content="width=device-width, initial-scale=1.0">
 		<meta name="theme-color" content="#0a0a0a">
 		<title>FLOOD IT &mdash; DATA ANALYSIS</title>
-		<link rel = "stylesheet" href="style.css">
+		<link rel = "stylesheet" href="style.css?v=3">
 	</head>
 	<body>
 		<main class="analysis">
@@ -20,6 +20,14 @@
 				</div>
 			</section>
 
+			<section class="analysis-section" aria-labelledby="classification-title">
+				<h2 id="classification-title">Move Classification</h2>
+				<p id="classification-status" class="empty">Select a session to see its move classes.</p>
+				<div id="classification-summary" class="classification-summary"></div>
+				<div id="classification-filter" class="classification-filter" role="group" aria-label="Filter moves by classification"></div>
+				<p class="classification-note">Boundary = unflooded frontier cells after the move. A move can match more than one category.</p>
+			</section>
+
 			<section class="analysis-section" aria-labelledby="data-title">
 				<h2 id="data-title">Data</h2>
 				<p id="data-status" class="empty">Select a session to view its steps.</p>
@@ -30,9 +38,11 @@
 		<div id="step-modal" class="modal" hidden>
 			<div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="modal-title">
 				<div class="modal-head">
-					<h3 id="modal-title">Timestep</h3>
+					<h3 id="modal-title">Step</h3>
 					<button id="modal-close" type="button" aria-label="Close">Close</button>
 				</div>
+
+				<div id="modal-classification" class="classification-badges modal-classification" aria-label="Move classification"></div>
 
 				<div class="modal-flow">
 					<div class="board-block">
@@ -48,9 +58,11 @@
 					</div>
 				</div>
 
+				<dl id="modal-meta" class="modal-meta"></dl>
+
 				<div class="modal-foot">
-					<button id="modal-prev" type="button">Previous time step</button>
-					<button id="modal-next" type="button">Next time step</button>
+					<button id="modal-prev" type="button">Previous step</button>
+					<button id="modal-next" type="button">Next step</button>
 				</div>
 			</div>
 		</div>

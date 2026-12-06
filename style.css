@@ -218,6 +218,153 @@ button:focus-visible{
     to   { transform: scale(1);    opacity: 1; }
 }
 
+/* Data collection notice */
+#consent{
+    z-index: 20;
+}
+
+.notice-modal{
+    z-index: 20;
+}
+
+.notice-card{
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 0.85rem;
+    width: min(100%, 560px);
+    padding: 1.75rem;
+    background: #000;
+    border: var(--border) solid var(--line);
+    box-shadow: 8px 8px 0 var(--shadow);
+    text-align: left;
+    animation: pop 0.16s ease-out;
+}
+
+.notice-kicker{
+    font-size: 0.62rem;
+    font-weight: 800;
+    letter-spacing: 0.18em;
+    text-transform: uppercase;
+    color: var(--muted);
+}
+
+.notice-card h2{
+    font-size: clamp(1.1rem, 4vw, 1.5rem);
+    font-weight: 900;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    line-height: 1.2;
+}
+
+.notice-lead{
+    font-size: 0.78rem;
+    line-height: 1.6;
+    color: var(--text);
+}
+
+.notice-list{
+    display: flex;
+    flex-direction: column;
+    gap: 0.4rem;
+    margin-left: 1.1rem;
+    font-size: 0.72rem;
+    line-height: 1.5;
+    color: var(--muted);
+}
+
+.notice-list li::marker{
+    color: var(--line);
+}
+
+.notice-footnote{
+    font-size: 0.68rem;
+    line-height: 1.5;
+    color: var(--muted);
+}
+
+.notice-card button{
+    align-self: stretch;
+    margin-top: 0.25rem;
+}
+
+.notice-decline{
+    align-self: center;
+    font-size: 0.62rem;
+    letter-spacing: 0.04em;
+    color: var(--muted);
+}
+
+/* 404 page */
+main.error-page{
+    width: min(100%, 560px);
+    gap: 1rem;
+    text-align: center;
+}
+
+.error-kicker{
+    font-size: 0.68rem;
+    font-weight: 800;
+    letter-spacing: 0.2em;
+    text-transform: uppercase;
+    color: var(--muted);
+}
+
+.error-code{
+    order: 0;
+    font-size: clamp(4rem, 20vw, 8rem);
+    line-height: 0.85;
+}
+
+.error-title{
+    font-size: clamp(1rem, 4vw, 1.35rem);
+    font-weight: 900;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+}
+
+.error-copy{
+    max-width: 42ch;
+    font-size: 0.75rem;
+    line-height: 1.6;
+    color: var(--muted);
+}
+
+.button-link{
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 0.78rem;
+    font-weight: 800;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: var(--line);
+    background: #000;
+    border: 2px solid var(--line);
+    padding: 0.6rem 1rem;
+    text-decoration: none;
+    transition: background-color 0.1s ease, color 0.1s ease;
+}
+
+.button-link:hover{
+    color: #000;
+    background: var(--line);
+}
+
+.error-secondary{
+    font-size: 0.64rem;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--muted);
+    text-decoration: none;
+    border-bottom: 1px solid var(--line-dim);
+}
+
+.error-secondary:hover{
+    color: var(--text);
+    border-bottom-color: var(--line);
+}
+
 /* Data analysis page */
 main.analysis{
     width: min(100%, 960px);
@@ -298,6 +445,118 @@ main.analysis{
     letter-spacing: 0.04em;
     color: var(--muted);
     white-space: nowrap;
+}
+
+.session-meta{
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 0.35rem;
+    white-space: normal;
+}
+
+.data-label{
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 0.35rem;
+}
+
+.step-label{
+    font-size: 0.72rem;
+    font-weight: 800;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+}
+
+.classification-badges{
+    display: inline-flex;
+    flex-wrap: wrap;
+    gap: 0.3rem;
+}
+
+.class-badge{
+    --badge-color: var(--muted);
+    display: inline-flex;
+    align-items: center;
+    padding: 0.16rem 0.42rem;
+    font-size: 0.58rem;
+    font-weight: 800;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+    color: #000;
+    background: var(--badge-color);
+    border: 1px solid var(--badge-color);
+    white-space: nowrap;
+}
+
+.classification-summary{
+    display: flex;
+    flex-direction: column;
+    gap: 0.4rem;
+}
+
+.class-summary-row{
+    display: grid;
+    grid-template-columns: 9.5rem 1fr 2.5rem;
+    align-items: center;
+    gap: 0.65rem;
+    font-size: 0.64rem;
+}
+
+.class-summary-name{
+    font-weight: 700;
+    letter-spacing: 0.03em;
+    color: var(--text);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.class-summary-bar{
+    height: 0.72rem;
+    background: #000;
+    border: 1px solid var(--line-dim);
+}
+
+.class-summary-fill{
+    --badge-color: var(--line);
+    display: block;
+    height: 100%;
+    min-width: 0;
+    background: var(--badge-color);
+}
+
+.class-summary-count{
+    font-variant-numeric: tabular-nums;
+    text-align: right;
+    color: var(--muted);
+}
+
+.classification-filter{
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.4rem;
+}
+
+.filter-chip{
+    padding: 0.3rem 0.55rem;
+    font-size: 0.58rem;
+    letter-spacing: 0.06em;
+    border-width: 1px;
+    border-left: 5px solid var(--badge-color, var(--line));
+}
+
+.filter-chip.active{
+    background: var(--line);
+    color: #000;
+}
+
+.classification-note{
+    font-size: 0.6rem;
+    letter-spacing: 0.04em;
+    line-height: 1.5;
+    color: var(--muted);
 }
 
 /* Timestep viewer */
@@ -404,6 +663,40 @@ main.analysis{
     border: 1px solid var(--line);
 }
 
+.modal-classification{
+    margin-top: -0.25rem;
+}
+
+.modal-meta{
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+    gap: 0.75rem 1rem;
+    padding: 0.8rem 0.9rem;
+    background: #000;
+    border: 1px solid var(--line-dim);
+}
+
+.modal-meta > div{
+    display: flex;
+    flex-direction: column;
+    gap: 0.2rem;
+}
+
+.modal-meta dt{
+    font-size: 0.56rem;
+    font-weight: 800;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    color: var(--muted);
+}
+
+.modal-meta dd{
+    font-size: 0.72rem;
+    font-weight: 700;
+    letter-spacing: 0.02em;
+    overflow-wrap: anywhere;
+}
+
 .modal-foot button:disabled{
     opacity: 0.35;
     cursor: not-allowed;
@@ -428,6 +721,10 @@ main.analysis{
         padding: 1.75rem 1.5rem;
     }
 
+    .notice-card {
+        padding: 1.25rem;
+    }
+
     .modal-card {
         padding: 1rem;
     }
@@ -439,6 +736,19 @@ main.analysis{
 
     .list-item-meta {
         white-space: normal;
+    }
+
+    .session-meta {
+        align-items: flex-start;
+    }
+
+    .class-summary-row {
+        grid-template-columns: 7rem 1fr 2.2rem;
+        gap: 0.5rem;
+    }
+
+    .modal-meta {
+        grid-template-columns: 1fr;
     }
 }
 

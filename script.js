@@ -39,6 +39,11 @@ const newGameBtn = document.getElementById('new-game');
 const overlayEl = document.getElementById('overlay');
 const overlayMessageEl = document.getElementById('overlay-message');
 const playAgainBtn = document.getElementById('play-again');
+const mainEl = document.querySelector('main');
+const consentEl = document.getElementById('consent');
+const consentAcceptBtn = document.getElementById('consent-accept');
+
+let consentGiven = false;
 
 
 function encodeBoard(b){
@@ -245,7 +250,7 @@ function allFlooded(){
 }
 
 function makeMove(colorIndex){
-    if(gameOver)
+    if(!consentGiven || gameOver)
         return;
 
     if(colorIndex === board[0][0]){
@@ -278,7 +283,28 @@ function makeMove(colorIndex){
     }
 }
 
+function showConsent(){
+    consentEl.hidden = false;
+    if(mainEl)
+        mainEl.inert = true;
+    consentAcceptBtn.focus();
+}
+
+function acceptConsent(){
+    consentGiven = true;
+    consentEl.hidden = true;
+    if(mainEl)
+        mainEl.inert = false;
+    startSession();
+    newGameBtn.focus();
+}
+
 function newGame(){
+    if(!consentGiven){
+        showConsent();
+        return;
+    }
+
     overlayEl.hidden = true;
     init();
     paint();
@@ -298,6 +324,7 @@ function endGame(won){
 
 playAgainBtn.addEventListener('click', newGame);
 newGameBtn.addEventListener('click', newGame);
+consentAcceptBtn.addEventListener('click', acceptConsent);
 
 document.addEventListener('keydown', (event) =>{
     const n = Number(event.key);
@@ -311,6 +338,6 @@ document.addEventListener('DOMContentLoaded', () => {
     buildCell();
     paint();
     movesEl.textContent = moves;
-    startSession();
+    showConsent();
 })
 

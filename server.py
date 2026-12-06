@@ -1,14 +1,23 @@
-import csv
-import os
 import re
 import threading
 import time
 from datetime import datetime, timezone
 from pathlib import Path
 
-from fastapi import FastAPI, HTTPException
-from fastapi.responses import FileResponse
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel
+
+from reward import CLASSIFICATION_SEPARATOR, classify_transition
+from storage import (
+    append_row,
+    collect_classification_counts,
+    normalise_row,
+    read_rows,
+    row_time,
+    to_int,
+    write_rows,
+)
 
 BASE = Path(__file__).parent
 DATA_DIR = BASE / "data"
@@ -21,18 +30,6 @@ SESSIONS_DIR.mkdir(exist_ok=True)
 SESSION_ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 
 ACTIVE_TIMEOUT_SECONDS = 10 * 60
-
-STEP_FIELDS = [
-    "session_id",
-    "timestep",
-    "board",
-    "moves_left",
-    "action",
-    "next_board",
-    "next_moves_left",
-    "was_solved",
-    "timestamp",
-]
 
 app = FastAPI()
 session: dict[str, dict] = {}
@@ -70,13 +67,7 @@ def _csv_path(session_id: str) -> Path:
 
 
 def _append_row(session_id: str, row: dict) -> None:
-    path = _csv_path(session_id)
-    new_file = not path.exists() or path.stat().st_size == 0
-    if new_file:
-        with path.open("w", newline="", encoding="utf-8-sig") as f:
-            csv.DictWriter(f, fieldnames=STEP_FIELDS).writeheader()
-    with path.open("a", newline="", encoding="utf-8") as f:
-        csv.DictWriter(f, fieldnames=STEP_FIELDS).writerow(row)
+    append_row(_csv_path(session_id), row)
 
 
 def _sort_session(session_id: str, solved: bool | None = None) -> None:
@@ -84,23 +75,17 @@ def _sort_session(session_id: str, solved: bool | None = None) -> None:
     if not path.exists():
         return
 
-    with path.open("r", newline="", encoding="utf-8-sig") as f:
-        rows = list(csv.DictReader(f))
-
+    rows = read_rows(path)
     if not rows:
         return
 
-    rows.sort(key=lambda r: int(r["timestep"]))
+    rows = [normalise_row(row, index) for index, row in enumerate(rows)]
+    rows.sort(key=row_time)
     if solved is not None:
         for row in rows:
             row["was_solved"] = str(solved)
 
-    tmp = path.with_suffix(".csv.tmp")
-    with tmp.open("w", newline="", encoding="utf-8-sig") as f:
-        writer = csv.DictWriter(f, fieldnames=STEP_FIELDS)
-        writer.writeheader()
-        writer.writerows(rows)
-    os.replace(tmp, path)
+    write_rows(path, rows)
 
 
 def _has_active_players(now: float) -> bool:
@@ -112,21 +97,28 @@ def _has_active_players(now: float) -> bool:
     return False
 
 
-def _record_step(req: StepRequest) -> None:
+def _record_step(req: StepRequest) -> dict:
     now = time.monotonic()
     meta = session.get(req.session_id)
     solved = req.solved or bool(meta and meta.get("solved"))
 
+    analysis = classify_transition(
+        req.state,
+        req.next_state,
+        req.next_moves_left,
+    )
+
     row = {
         "session_id": req.session_id,
-        "timestep": req.step,
+        "timestamp": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "board": req.state,
         "moves_left": req.moves_left,
         "action": req.action,
         "next_board": req.next_state,
         "next_moves_left": req.next_moves_left,
         "was_solved": solved,
-        "timestamp": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        "action_classification": analysis["action_classification"],
+        "time": req.t_ms,
     }
 
     with _csv_lock:
@@ -141,6 +133,8 @@ def _record_step(req: StepRequest) -> None:
                 meta["done"] = True
         if solved or req.done or not _has_active_players(now):
             _sort_session(req.session_id, solved=True if solved else None)
+
+    return analysis
 
 
 def _validate_session_id(session_id: str) -> None:
@@ -169,11 +163,12 @@ def step(req : StepRequest):
     if req.session_id not in session:
         raise HTTPException(status_code=404, detail="UNKNOWN SESSION")
 
-    _record_step(req)
+    analysis = _record_step(req)
 
     print(f"[{req.session_id[:8]} step {req.step}] t={req.t_ms}ms (+{req.dt_ms}ms) "
           f"noops={req.noops_before} moves {req.moves_left}->{req.next_moves_left} "
-          f"action={req.action} flooded +{req.cells_flooded} done={req.done}")
+          f"action={req.action} flooded +{analysis['new_cells']} done={req.done} "
+          f"class={analysis['action_classification']}")
     print(f"    before: {req.state} / {req.flooded}")
     print(f"    after : {req.next_state} / {req.next_flooded}")
     return{"ok": True}
@@ -193,15 +188,20 @@ def list_sessions():
     sessions = []
     for path in files:
         try:
-            with path.open("r", newline="", encoding="utf-8-sig") as f:
-                rows = list(csv.DictReader(f))
+            raw_rows = read_rows(path)
         except OSError:
             continue
+
+        rows = [normalise_row(row, index) for index, row in enumerate(raw_rows)]
+        rows.sort(key=row_time)
         sessions.append({
             "session_id": path.stem,
             "steps": len(rows),
-            "was_solved": any(r.get("was_solved") == "True" for r in rows),
+            "was_solved": any(
+                str(row.get("was_solved", "")).lower() == "true" for row in rows
+            ),
             "last_timestamp": rows[-1].get("timestamp") if rows else None,
+            "classification_counts": collect_classification_counts(rows),
         })
     return {"sessions": sessions}
 
@@ -213,30 +213,71 @@ def session_rows(session_id: str):
     if not path.exists():
         raise HTTPException(status_code=404, detail="UNKNOWN SESSION")
 
-    with path.open("r", newline="", encoding="utf-8-sig") as f:
-        rows = list(csv.DictReader(f))
+    raw_rows = read_rows(path)
+    rows = [normalise_row(row, index) for index, row in enumerate(raw_rows)]
+    rows.sort(key=row_time)
 
-    rows.sort(key=lambda r: int(r["timestep"]))
+    result_rows = []
+    previous_time: int | None = None
+    for index, row in enumerate(rows):
+        elapsed = row_time(row)
+        move_time = elapsed if previous_time is None else max(0, elapsed - previous_time)
+        previous_time = elapsed
+
+        analysis = classify_transition(
+            row["board"],
+            row["next_board"],
+            to_int(row["next_moves_left"]),
+        )
+        stored = (row.get("action_classification") or "").strip()
+        labels = [
+            label.strip()
+            for label in stored.split(CLASSIFICATION_SEPARATOR)
+            if label.strip()
+        ]
+        result_rows.append({
+            "session_id": row.get("session_id"),
+            "step": index,
+            "time": elapsed,
+            "move_time": move_time,
+            "timestamp": row.get("timestamp"),
+            "board": row.get("board"),
+            "moves_left": to_int(row.get("moves_left")),
+            "action": to_int(row.get("action")),
+            "next_board": row.get("next_board"),
+            "next_moves_left": to_int(row.get("next_moves_left")),
+            "was_solved": str(row.get("was_solved", "")).lower() == "true",
+            "action_classification": stored or analysis["action_classification"],
+            "labels": labels or analysis["labels"],
+            "flooded_before": analysis["flooded_before"],
+            "flooded_after": analysis["flooded_after"],
+            "new_cells": analysis["new_cells"],
+            "boundary_cells": analysis["boundary_cells"],
+        })
+
     return {
         "session_id": session_id,
-        "rows": [
-            {
-                "session_id": row.get("session_id"),
-                "timestep": int(row["timestep"]),
-                "board": row.get("board"),
-                "moves_left": int(row["moves_left"]),
-                "action": int(row["action"]),
-                "next_board": row.get("next_board"),
-                "next_moves_left": int(row["next_moves_left"]),
-                "was_solved": row.get("was_solved") == "True",
-                "timestamp": row.get("timestamp"),
-            }
-            for row in rows
-        ],
+        "rows": result_rows,
     }
 
 
 NO_CACHE_HEADERS = {"Cache-Control": "no-cache"}
+
+
+@app.exception_handler(404)
+async def not_found_handler(request: Request, exc: HTTPException):
+    """Return the themed 404 page for browser routes, JSON for API routes."""
+    path = request.url.path
+    if path == "/api" or path.startswith("/api/"):
+        return JSONResponse(
+            status_code=404,
+            content={"detail": getattr(exc, "detail", "NOT FOUND")},
+        )
+    return FileResponse(
+        BASE / "404.html",
+        status_code=404,
+        headers=NO_CACHE_HEADERS,
+    )
 
 
 @app.get("/dataanalysis")

@@ -5,7 +5,7 @@
     	<meta name="viewport" content="width=device-width, initial-scale=1.0">
 		<meta name="theme-color" content="#0a0a0a">
 		<title>FLOOD IT</title>
-		<link rel = "stylesheet" href="style.css?v=2">
+		<link rel = "stylesheet" href="style.css?v=3">
 	</head>
 	<body>
 		<main>
@@ -22,6 +22,31 @@
 				</div>
 			</div>
 		</main>
-		<script src="script.js?v=2" defer></script>
+
+		<div id="consent" class="modal notice-modal" role="dialog" aria-modal="true" aria-labelledby="consent-title" aria-describedby="consent-description">
+			<div class="notice-card">
+				<p class="notice-kicker">Data collection notice</p>
+				<h2 id="consent-title">This game records your play</h2>
+				<p id="consent-description" class="notice-lead">
+					This is a research version of Flood It. Gameplay is recorded
+					anonymously so the game can be studied and improved.
+				</p>
+				<ul class="notice-list">
+					<li>A random session ID &mdash; no name, email, or account.</li>
+					<li>The generated board and every move you make.</li>
+					<li>Board states before and after each move, plus moves left.</li>
+					<li>Timing: when each move happened and how long it took.</li>
+					<li>Whether the board was solved and how each move was classified.</li>
+				</ul>
+				<p class="notice-footnote">
+					No personal information is collected. The data is stored on
+					this server and used only for analysis and research.
+				</p>
+				<button id="consent-accept" type="button">I understand &mdash; start playing</button>
+				<p class="notice-decline">If you do not agree, please close this tab.</p>
+			</div>
+		</div>
+
+		<script src="script.js?v=3" defer></script>
 	</body>
 </html>
