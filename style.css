@@ -365,6 +365,27 @@ main.error-page{
     border-bottom-color: var(--line);
 }
 
+/* Logging failure notice */
+#logging-warning{
+    position: fixed;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    z-index: 30;
+    padding: 0.7rem 1rem;
+    font-size: 0.7rem;
+    font-weight: 800;
+    letter-spacing: 0.04em;
+    text-align: center;
+    color: #000;
+    background: #ffcc00;
+    border-top: 2px solid #000;
+}
+
+#logging-warning[hidden]{
+    display: none;
+}
+
 /* Data analysis page */
 main.analysis{
     width: min(100%, 960px);

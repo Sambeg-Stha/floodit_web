@@ -18,6 +18,12 @@ const DIRS = [[1,0], [-1,0], [0,1], [0,-1]];
 // counting up (N, N+1, ...) instead of drawing a fresh random seed.
 const SEED_PARAM = new URLSearchParams(location.search).get('seed');
 
+// Retry delays are bounded; after this many failures the move stays queued and
+// the user sees the logging warning while a later retry is scheduled.
+const START_RETRY_DELAYS = [300, 600, 1200, 2400, 4800];
+const STEP_RETRY_DELAYS = [250, 500, 1000, 2000, 4000, 8000];
+const PUMP_RETRY_DELAY = 5000;
+
 let boardSeed = 0;
 let seedCursor = parseSeed(SEED_PARAM);
 
@@ -33,6 +39,15 @@ let stepCount = 0;
 let lastStepT = 0;
 let noopCount = 0;
 
+// Each session gets its own start promise so steps for an old session can
+// still be flushed after a new game has started.
+const sessionStates = new Map();
+// Ordered outgoing steps: [{ sessionId, payload }].
+const outbox = [];
+let pumping = false;
+let pumpTimer = null;
+let permanentLoggingWarning = false;
+
 const boardEl = document.getElementById('board');
 const movesEl = document.getElementById('moves');
 const newGameBtn = document.getElementById('new-game');
@@ -42,6 +57,7 @@ const playAgainBtn = document.getElementById('play-again');
 const mainEl = document.querySelector('main');
 const consentEl = document.getElementById('consent');
 const consentAcceptBtn = document.getElementById('consent-accept');
+const loggingWarningEl = document.getElementById('logging-warning');
 
 let consentGiven = false;
 
@@ -97,27 +113,206 @@ function tMs(){
     return Math.round(performance.now() - sessionStart);
 }
 
-function startSession(){
-    sessionID = crypto.randomUUID
+function sleep(ms){
+    return new Promise(resolve => setTimeout(resolve, ms));
+}
+
+function setLoggingWarning(message){
+    if(!loggingWarningEl)
+        return;
+    if(message){
+        loggingWarningEl.textContent = message;
+        loggingWarningEl.hidden = false;
+    }else{
+        loggingWarningEl.textContent = '';
+        loggingWarningEl.hidden = true;
+    }
+}
+
+function newSessionId(){
+    return crypto.randomUUID
         ? crypto.randomUUID()
         : String(Date.now()) + Math.random().toString(16).slice(2);
+}
+
+async function postJSON(url, payload){
+    const response = await fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+    });
+
+    let data = null;
+    try{
+        data = await response.json();
+    }catch(_){
+        data = null;
+    }
+
+    if(!response.ok){
+        const error = new Error((data && data.detail) || ('HTTP ' + response.status));
+        error.status = response.status;
+        error.data = data;
+        throw error;
+    }
+    return data;
+}
+
+// Retry only transient failures. 4xx responses (except timeout/rate limit) are
+// permanent and must not be retried.
+async function retryPost(url, payload, delays){
+    let lastError = null;
+    for(let attempt = 0; attempt <= delays.length; attempt++){
+        try{
+            return await postJSON(url, payload);
+        }catch(error){
+            lastError = error;
+            const status = error.status || 0;
+            const transient = !status || status === 408 || status === 429 || status >= 500;
+            if(!transient || attempt === delays.length)
+                break;
+            await sleep(delays[attempt]);
+        }
+    }
+    throw lastError;
+}
+
+function ensureSessionReady(sessionId, startPayload){
+    let state = sessionStates.get(sessionId);
+    if(state && state.ready)
+        return state.ready;
+
+    if(!state){
+        state = { id: sessionId, startPayload, ready: null };
+        sessionStates.set(sessionId, state);
+    }
+
+    state.ready = (async () => {
+        try{
+            await retryPost('/api/session/start', startPayload, START_RETRY_DELAYS);
+        }catch(error){
+            // Allow a later pump/step to try starting this session again.
+            state.ready = null;
+            throw error;
+        }
+    })();
+
+    return state.ready;
+}
+
+function startSession(){
+    const id = newSessionId();
+    sessionID = id;
     sessionStart = performance.now();
     stepCount = 0;
     lastStepT = 0;
     noopCount = 0;
 
-    fetch('/api/session/start', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-            session_id: sessionID,
-            size: SIZE,
-            num_colors: NUM_COLORS,
-            max_moves: MAX_MOVE,
-            board: encodeBoard(board),
-            seed: boardSeed,
-        }),
-    }).catch(err => console.error('session start failed', err));
+    const startPayload = {
+        session_id: id,
+        size: SIZE,
+        num_colors: NUM_COLORS,
+        max_moves: MAX_MOVE,
+        board: encodeBoard(board),
+        seed: boardSeed,
+    };
+    const ready = ensureSessionReady(id, startPayload);
+    ready.catch(() => {
+        setLoggingWarning('Logging warning: could not start the session. Moves are queued and will retry.');
+    });
+    return ready;
+}
+
+function schedulePump(delay = 0){
+    if(pumpTimer !== null)
+        return;
+    pumpTimer = setTimeout(() => {
+        pumpTimer = null;
+        pump();
+    }, delay);
+}
+
+async function sendStep(item){
+    const state = sessionStates.get(item.sessionId);
+    try{
+        return await retryPost('/api/session/step', item.payload, STEP_RETRY_DELAYS);
+    }catch(error){
+        if(error.status !== 404 || !state)
+            throw error;
+
+        // The server may have restarted and forgotten in-memory state. Start is
+        // idempotent, so re-send it and then retry the same step.
+        state.ready = null;
+        await ensureSessionReady(item.sessionId, state.startPayload);
+        return await retryPost('/api/session/step', item.payload, STEP_RETRY_DELAYS);
+    }
+}
+
+async function pump(){
+    if(pumping)
+        return;
+    pumping = true;
+
+    try{
+        while(outbox.length){
+            const item = outbox[0];
+            const state = sessionStates.get(item.sessionId);
+
+            try{
+                if(state)
+                    await ensureSessionReady(item.sessionId, state.startPayload);
+
+                await sendStep(item);
+                outbox.shift();
+                if(!permanentLoggingWarning)
+                    setLoggingWarning('');
+            }catch(error){
+                if(error.status === 400 || error.status === 409){
+                    // A rejected move cannot be repaired by retrying. Drop it,
+                    // keep the warning visible, and continue with later moves.
+                    console.error('step rejected by server', error, item.payload);
+                    outbox.shift();
+                    permanentLoggingWarning = true;
+                    setLoggingWarning('Logging warning: a move was rejected by the server and was not saved.');
+                    continue;
+                }
+
+                console.error('step send failed, will retry', error);
+                setLoggingWarning('Logging warning: moves are queued and will retry automatically.');
+                schedulePump(PUMP_RETRY_DELAY);
+                break;
+            }
+        }
+    }finally{
+        pumping = false;
+    }
+}
+
+function flushWithBeacon(){
+    if(!navigator.sendBeacon)
+        return false;
+    while(outbox.length){
+        const item = outbox[0];
+        const blob = new Blob([JSON.stringify(item.payload)], { type: 'application/json' });
+        const sent = navigator.sendBeacon('/api/session/step', blob);
+        if(!sent)
+            return false;
+        outbox.shift();
+    }
+    return true;
+}
+
+function flushWithKeepalive(){
+    while(outbox.length){
+        const item = outbox[0];
+        fetch('/api/session/step', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(item.payload),
+            keepalive: true,
+        }).catch(() => {});
+        outbox.shift();
+    }
 }
 
 function logStep(before, action, done, solved){
@@ -143,12 +338,8 @@ function logStep(before, action, done, solved){
     lastStepT = t;
     noopCount = 0;
 
-    fetch('/api/session/step', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        keepalive: true,
-        body: JSON.stringify(payload),
-    }).catch(err => console.error('log step failed', err));
+    outbox.push({ sessionId: payload.session_id, payload });
+    schedulePump();
 }
 
 function init(){
@@ -156,7 +347,7 @@ function init(){
     const rand = mulberry32(boardSeed);
 
     board = Array.from({length : SIZE}, () =>
-        Array.from({length: SIZE}, () =>
+        Array.from({length : SIZE}, () =>
             Math.floor(rand() * NUM_COLORS)
         )
     );
@@ -241,7 +432,7 @@ function flood(newcolor){
 function allFlooded(){
     for(let r = 0; r <SIZE; r++){
         for(let c = 0; c < SIZE; c++){
-            if(!flooded[r][c]) 
+            if(!flooded[r][c])
                 return false;
         }
     }
@@ -333,6 +524,17 @@ document.addEventListener('keydown', (event) =>{
     }
 });
 
+// Only the final unload uses sendBeacon/keepalive; normal steps use fetch with
+// bounded retries in the outbox above.
+window.addEventListener('pagehide', () => {
+    if(!flushWithBeacon())
+        flushWithKeepalive();
+});
+window.addEventListener('beforeunload', () => {
+    if(!flushWithBeacon())
+        flushWithKeepalive();
+});
+
 document.addEventListener('DOMContentLoaded', () => {
     init();
     buildCell();
@@ -340,4 +542,3 @@ document.addEventListener('DOMContentLoaded', () => {
     movesEl.textContent = moves;
     showConsent();
 })
-

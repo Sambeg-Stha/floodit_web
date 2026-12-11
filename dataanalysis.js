@@ -181,8 +181,9 @@ function renderSessions(sessions){
         info.className = 'list-item-meta session-meta';
 
         const stats = document.createElement('span');
+        const status = meta.status || (meta.was_solved ? 'solved' : 'not solved');
         stats.textContent = meta.steps + ' step' + (meta.steps === 1 ? '' : 's')
-            + ' · ' + (meta.was_solved ? 'solved' : 'not solved');
+            + ' · ' + status;
         info.appendChild(stats);
 
         const counts = meta.classification_counts || {};
@@ -358,6 +359,7 @@ function renderData(){
         info.textContent = 'move ' + row.action + ' · '
             + row.moves_left + ' → ' + row.next_moves_left + ' moves'
             + ' · t=' + formatTime(row.time)
+            + ' · no-ops ' + (row.noops_before || 0)
             + rewardText
             + cumText;
 
@@ -434,9 +436,12 @@ function showStep(index){
         row.flooded_before + ' → ' + row.flooded_after + ' (+' + row.new_cells + ')'
     ));
     modalMetaEl.appendChild(addMeta('Boundary after', String(row.boundary_cells)));
+    modalMetaEl.appendChild(addMeta('No-ops before', String(row.noops_before || 0)));
+    modalMetaEl.appendChild(addMeta('Client cells flooded', String(row.cells_flooded || 0)));
     modalMetaEl.appendChild(addMeta('Reward', Number.isFinite(Number(row.reward)) ? String(row.reward) : '—'));
     modalMetaEl.appendChild(addMeta('Cumulative reward', Number.isFinite(Number(row.cumulative_reward)) ? String(row.cumulative_reward) : '—'));
     modalMetaEl.appendChild(addMeta('Move time', formatTime(row.move_time)));
+    modalMetaEl.appendChild(addMeta('Logged dt', formatTime(row.dt_ms)));
     modalMetaEl.appendChild(addMeta('Elapsed', formatTime(row.time)));
     modalMetaEl.appendChild(addMeta('Timestamp', row.timestamp || '—'));
 

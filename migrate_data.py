@@ -3,9 +3,14 @@
 #
 # The script rewrites every data/sessions/*.csv file in the current schema:
 #
-#     session_id, timestamp, board, moves_left, action, next_board,
+#     session_id, step, timestamp, board, moves_left, action, next_board,
 #     next_moves_left, reward, was_solved, action_classification,
-#     cumulative_reward, time
+#     cumulative_reward, time, dt_ms, noops_before, cells_flooded,
+#     flooded, next_flooded
+#
+# Missing legacy columns are filled with safe defaults: step falls back to the
+# row index and the behavioural columns default to zero/blank.  Existing
+# values are preserved.
 #
 # It (re)computes reward from the action classification using the current
 # reward.py config, and recomputes cumulative_reward as the running total up to
@@ -28,7 +33,7 @@ from datetime import datetime
 from pathlib import Path
 
 from reward import CLASSIFICATION_SEPARATOR
-from storage import apply_cumulative_rewards, normalise_row, read_rows, row_time, write_rows
+from storage import apply_cumulative_rewards, normalise_row, read_rows, row_sort_key, write_rows
 
 BASE = Path(__file__).parent
 DEFAULT_DATA_DIR = BASE / "data" / "sessions"
@@ -80,8 +85,9 @@ def migrate_file(
 
         prepared.append(normalise_row(row, index))
 
-    # Stable sort by time; equal timestamps keep their original order.
-    prepared.sort(key=row_time)
+    # Stable sort by persisted step number, then time; equal keys keep their
+    # original order.  Legacy rows get their original index as the step.
+    prepared.sort(key=row_sort_key)
     prepared = apply_cumulative_rewards(prepared)
 
     counts: dict[str, int] = {}
@@ -133,6 +139,16 @@ def main() -> None:
         help="write a .csv.bak copy before rewriting",
     )
     args = parser.parse_args()
+
+    if (
+        not args.dry_run
+        and not args.backup
+        and args.data_dir.resolve() == DEFAULT_DATA_DIR.resolve()
+    ):
+        parser.error(
+            "refusing to rewrite real data without --backup; "
+            "use --dry-run or pass --backup"
+        )
 
     paths = args.paths or sorted(args.data_dir.glob("*.csv"))
     if not paths:
