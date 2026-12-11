@@ -61,6 +61,27 @@ ACTION_CLASSIFICATIONS = (
 
 CLASSIFICATION_SEPARATOR = " | "
 
+# ---------------------------------------------------------------------------
+# Reward configuration (easy to tweak)
+# ---------------------------------------------------------------------------
+# Reward amount for each classification label. Edit these values to tune the
+# reward function. A move can match multiple labels; see REWARD_COMBINE below.
+REWARD_VALUES: dict[str, float] = {
+    NO_BOARD_COVERAGE: -1.0,
+    BOUNDARY_LT_3: 0.5,
+    FLOODING_1_OR_2: 1.0,
+    FLOODING_GT_2: 2.0,
+    BOUNDARY_GT_3: -0.5,
+    SOLVING_BOARD: 10.0,
+    RUNNING_OUT_OF_MOVES: -10.0,
+}
+
+# How to combine rewards when a move matches multiple labels.
+#   "sum" - add rewards from all matching labels
+#   "max" - use the single highest matching reward
+#   "min" - use the single lowest matching reward
+REWARD_COMBINE = "sum"
+
 
 def board_dimensions(board_code: str) -> int:
     """Return the square side length of an encoded board."""
@@ -133,6 +154,36 @@ def ordered_labels(labels) -> list[str]:
     return [label for label in ACTION_CLASSIFICATIONS if label in wanted]
 
 
+def reward_for_labels(labels: list[str] | tuple[str, ...]) -> float:
+    """Return the reward for a set of classification labels.
+
+    Uses :data:`REWARD_VALUES` for per-label amounts and
+    :data:`REWARD_COMBINE` to combine when multiple labels apply.
+    Unknown labels contribute 0.0.
+    """
+    if not labels:
+        return 0.0
+
+    values = [float(REWARD_VALUES.get(label, 0.0)) for label in labels]
+
+    if REWARD_COMBINE == "max":
+        return max(values)
+    if REWARD_COMBINE == "min":
+        return min(values)
+    # Default: "sum"
+    return float(sum(values))
+
+
+def reward_for_classification(action_classification: str) -> float:
+    """Return reward for a stored ``"label | label"`` classification string."""
+    labels = [
+        label.strip()
+        for label in (action_classification or "").split(CLASSIFICATION_SEPARATOR)
+        if label.strip()
+    ]
+    return reward_for_labels(labels)
+
+
 def classify_transition(
     board_code: str,
     next_board_code: str,
@@ -197,10 +248,12 @@ def classify_transition(
         labels.append(RUNNING_OUT_OF_MOVES)
 
     labels = ordered_labels(labels)
+    reward = reward_for_labels(labels)
 
     return {
         "labels": labels,
         "action_classification": CLASSIFICATION_SEPARATOR.join(labels),
+        "reward": reward,
         "flooded_before": flooded_before,
         "flooded_after": flooded_after,
         "new_cells": new_cells,

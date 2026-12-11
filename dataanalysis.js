@@ -351,9 +351,15 @@ function renderData(){
 
         const info = document.createElement('span');
         info.className = 'list-item-meta';
+        const rewardNum = Number(row.reward);
+        const cumNum = Number(row.cumulative_reward);
+        const rewardText = Number.isFinite(rewardNum) ? ' · reward ' + rewardNum : '';
+        const cumText = Number.isFinite(cumNum) ? ' · cum ' + cumNum : '';
         info.textContent = 'move ' + row.action + ' · '
             + row.moves_left + ' → ' + row.next_moves_left + ' moves'
-            + ' · t=' + formatTime(row.time);
+            + ' · t=' + formatTime(row.time)
+            + rewardText
+            + cumText;
 
         btn.append(label, info);
         btn.addEventListener('click', () => {
@@ -428,6 +434,8 @@ function showStep(index){
         row.flooded_before + ' → ' + row.flooded_after + ' (+' + row.new_cells + ')'
     ));
     modalMetaEl.appendChild(addMeta('Boundary after', String(row.boundary_cells)));
+    modalMetaEl.appendChild(addMeta('Reward', Number.isFinite(Number(row.reward)) ? String(row.reward) : '—'));
+    modalMetaEl.appendChild(addMeta('Cumulative reward', Number.isFinite(Number(row.cumulative_reward)) ? String(row.cumulative_reward) : '—'));
     modalMetaEl.appendChild(addMeta('Move time', formatTime(row.move_time)));
     modalMetaEl.appendChild(addMeta('Elapsed', formatTime(row.time)));
     modalMetaEl.appendChild(addMeta('Timestamp', row.timestamp || '—'));

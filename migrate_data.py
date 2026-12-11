@@ -1,19 +1,23 @@
 #!/usr/bin/env python3
-"""Add move classifications to already-collected session CSVs.
+"""Migrate/normalize collected session CSVs to the current schema.
 
 The script rewrites every ``data/sessions/*.csv`` file in the current schema:
 
     session_id, timestamp, board, moves_left, action, next_board,
-    next_moves_left, was_solved, action_classification, time
+    next_moves_left, reward, was_solved, action_classification,
+    cumulative_reward, time
 
-Existing classifications are preserved unless ``--recompute`` is passed.  For
-legacy rows that only have a ``timestep``/``timestamp``, ``time`` is
-reconstructed as milliseconds elapsed since the session's first timestamp.
+It (re)computes ``reward`` from the action classification using the current
+``reward.py`` config, and recomputes ``cumulative_reward`` as the running total
+up to each timestep. Existing classifications are preserved unless
+``--recompute`` is passed.  For legacy rows that only have a
+``timestep``/``timestamp``, ``time`` is reconstructed as milliseconds elapsed
+since the session's first timestamp.
 
 Usage
 -----
-    ./venv/bin/python migrate_data.py                 # add missing classes
-    ./venv/bin/python migrate_data.py --recompute     # reclassify every row
+    ./venv/bin/python migrate_data.py                 # normalize + add reward cols
+    ./venv/bin/python migrate_data.py --recompute     # reclassify + recompute rewards
     ./venv/bin/python migrate_data.py --dry-run       # show what would change
     ./venv/bin/python migrate_data.py --backup        # keep *.csv.bak copies
 """
@@ -26,7 +30,7 @@ from datetime import datetime
 from pathlib import Path
 
 from reward import CLASSIFICATION_SEPARATOR
-from storage import normalise_row, read_rows, row_time, write_rows
+from storage import apply_cumulative_rewards, normalise_row, read_rows, row_time, write_rows
 
 BASE = Path(__file__).parent
 DEFAULT_DATA_DIR = BASE / "data" / "sessions"
@@ -78,6 +82,7 @@ def migrate_file(
 
     # Stable sort by time; equal timestamps keep their original order.
     prepared.sort(key=row_time)
+    prepared = apply_cumulative_rewards(prepared)
 
     counts: dict[str, int] = {}
     for row in prepared:

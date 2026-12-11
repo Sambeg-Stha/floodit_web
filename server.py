@@ -8,9 +8,10 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel
 
-from reward import CLASSIFICATION_SEPARATOR, classify_transition
+from reward import CLASSIFICATION_SEPARATOR, classify_transition, reward_for_labels
 from storage import (
     append_row,
+    apply_cumulative_rewards,
     collect_classification_counts,
     normalise_row,
     read_rows,
@@ -84,6 +85,7 @@ def _sort_session(session_id: str, solved: bool | None = None) -> None:
     if solved is not None:
         for row in rows:
             row["was_solved"] = str(solved)
+    rows = apply_cumulative_rewards(rows)
 
     write_rows(path, rows)
 
@@ -97,6 +99,46 @@ def _has_active_players(now: float) -> bool:
     return False
 
 
+def _current_cumulative_reward(session_id: str) -> float:
+    """Best-effort cumulative reward for an existing session CSV."""
+    path = _csv_path(session_id)
+    if not path.exists():
+        return 0.0
+    try:
+        rows = read_rows(path)
+    except OSError:
+        return 0.0
+    if not rows:
+        return 0.0
+    # If rows already have cumulative_reward, use the last one.
+    last = rows[-1]
+    raw = last.get("cumulative_reward")
+    if raw not in (None, ""):
+        try:
+            return float(raw)
+        except (TypeError, ValueError):
+            pass
+    # Fallback: derive from classifications.
+    total = 0.0
+    for row in rows:
+        stored = (row.get("action_classification") or "").strip()
+        if stored:
+            total += reward_for_labels([
+                label.strip() for label in stored.split(CLASSIFICATION_SEPARATOR) if label.strip()
+            ])
+        else:
+            try:
+                analysis = classify_transition(
+                    row.get("board") or "",
+                    row.get("next_board") or "",
+                    to_int(row.get("next_moves_left")) if row.get("next_moves_left") not in (None, "") else None,
+                )
+                total += float(analysis.get("reward", 0.0))
+            except Exception:
+                pass
+    return total
+
+
 def _record_step(req: StepRequest) -> dict:
     now = time.monotonic()
     meta = session.get(req.session_id)
@@ -108,24 +150,40 @@ def _record_step(req: StepRequest) -> dict:
         req.next_moves_left,
     )
 
-    row = {
-        "session_id": req.session_id,
-        "timestamp": datetime.now(timezone.utc).isoformat(timespec="seconds"),
-        "board": req.state,
-        "moves_left": req.moves_left,
-        "action": req.action,
-        "next_board": req.next_state,
-        "next_moves_left": req.next_moves_left,
-        "was_solved": solved,
-        "action_classification": analysis["action_classification"],
-        "time": req.t_ms,
-    }
-
     with _csv_lock:
+        if meta is None:
+            prev_cum = _current_cumulative_reward(req.session_id)
+        else:
+            if "cumulative_reward" not in meta:
+                meta["cumulative_reward"] = _current_cumulative_reward(req.session_id)
+            prev_cum = float(meta.get("cumulative_reward", 0.0))
+
+        reward = float(analysis["reward"])
+        cumulative_reward = prev_cum + reward
+        # Keep CSV clean for whole numbers.
+        reward_out = int(reward) if reward.is_integer() else reward
+        cumulative_out = int(cumulative_reward) if float(cumulative_reward).is_integer() else cumulative_reward
+
+        row = {
+            "session_id": req.session_id,
+            "timestamp": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+            "board": req.state,
+            "moves_left": req.moves_left,
+            "action": req.action,
+            "next_board": req.next_state,
+            "next_moves_left": req.next_moves_left,
+            "reward": reward_out,
+            "was_solved": solved,
+            "action_classification": analysis["action_classification"],
+            "cumulative_reward": cumulative_out,
+            "time": req.t_ms,
+        }
+
         _append_row(req.session_id, row)
 
         if meta is not None:
             meta["last_seen"] = now
+            meta["cumulative_reward"] = cumulative_reward
             if req.solved:
                 meta["solved"] = True
                 meta["done"] = True
@@ -134,6 +192,8 @@ def _record_step(req: StepRequest) -> dict:
         if solved or req.done or not _has_active_players(now):
             _sort_session(req.session_id, solved=True if solved else None)
 
+    # expose cumulative reward in the returned analysis for convenience
+    analysis["cumulative_reward"] = cumulative_out
     return analysis
 
 
@@ -168,10 +228,15 @@ def step(req : StepRequest):
     print(f"[{req.session_id[:8]} step {req.step}] t={req.t_ms}ms (+{req.dt_ms}ms) "
           f"noops={req.noops_before} moves {req.moves_left}->{req.next_moves_left} "
           f"action={req.action} flooded +{analysis['new_cells']} done={req.done} "
-          f"class={analysis['action_classification']}")
+          f"reward={analysis['reward']} class={analysis['action_classification']}")
     print(f"    before: {req.state} / {req.flooded}")
     print(f"    after : {req.next_state} / {req.next_flooded}")
-    return{"ok": True}
+    return {
+        "ok": True,
+        "reward": analysis["reward"],
+        "cumulative_reward": analysis.get("cumulative_reward"),
+        "action_classification": analysis["action_classification"],
+    }
 
 @app.get("/api/ping")
 def ping():
@@ -219,6 +284,7 @@ def session_rows(session_id: str):
 
     result_rows = []
     previous_time: int | None = None
+    cumulative_reward = 0.0
     for index, row in enumerate(rows):
         elapsed = row_time(row)
         move_time = elapsed if previous_time is None else max(0, elapsed - previous_time)
@@ -235,6 +301,16 @@ def session_rows(session_id: str):
             for label in stored.split(CLASSIFICATION_SEPARATOR)
             if label.strip()
         ]
+        if labels:
+            reward = reward_for_labels(labels)
+        else:
+            labels = analysis["labels"]
+            reward = analysis["reward"]
+
+        cumulative_reward += float(reward)
+        reward_out = int(reward) if float(reward).is_integer() else float(reward)
+        cumulative_out = int(cumulative_reward) if float(cumulative_reward).is_integer() else float(cumulative_reward)
+
         result_rows.append({
             "session_id": row.get("session_id"),
             "step": index,
@@ -246,9 +322,11 @@ def session_rows(session_id: str):
             "action": to_int(row.get("action")),
             "next_board": row.get("next_board"),
             "next_moves_left": to_int(row.get("next_moves_left")),
+            "reward": reward_out,
             "was_solved": str(row.get("was_solved", "")).lower() == "true",
             "action_classification": stored or analysis["action_classification"],
-            "labels": labels or analysis["labels"],
+            "labels": labels,
+            "cumulative_reward": cumulative_out,
             "flooded_before": analysis["flooded_before"],
             "flooded_after": analysis["flooded_after"],
             "new_cells": analysis["new_cells"],
