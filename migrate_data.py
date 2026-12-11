@@ -1,26 +1,24 @@
 #!/usr/bin/env python3
-"""Migrate/normalize collected session CSVs to the current schema.
-
-The script rewrites every ``data/sessions/*.csv`` file in the current schema:
-
-    session_id, timestamp, board, moves_left, action, next_board,
-    next_moves_left, reward, was_solved, action_classification,
-    cumulative_reward, time
-
-It (re)computes ``reward`` from the action classification using the current
-``reward.py`` config, and recomputes ``cumulative_reward`` as the running total
-up to each timestep. Existing classifications are preserved unless
-``--recompute`` is passed.  For legacy rows that only have a
-``timestep``/``timestamp``, ``time`` is reconstructed as milliseconds elapsed
-since the session's first timestamp.
-
-Usage
------
-    ./venv/bin/python migrate_data.py                 # normalize + add reward cols
-    ./venv/bin/python migrate_data.py --recompute     # reclassify + recompute rewards
-    ./venv/bin/python migrate_data.py --dry-run       # show what would change
-    ./venv/bin/python migrate_data.py --backup        # keep *.csv.bak copies
-"""
+# Migrate/normalize collected session CSVs to the current schema.
+#
+# The script rewrites every data/sessions/*.csv file in the current schema:
+#
+#     session_id, timestamp, board, moves_left, action, next_board,
+#     next_moves_left, reward, was_solved, action_classification,
+#     cumulative_reward, time
+#
+# It (re)computes reward from the action classification using the current
+# reward.py config, and recomputes cumulative_reward as the running total up to
+# each timestep. Existing classifications are preserved unless --recompute is
+# passed. For legacy rows that only have a timestep/timestamp, time is
+# reconstructed as milliseconds elapsed since the session's first timestamp.
+#
+# Usage
+# -----
+#     ./venv/bin/python migrate_data.py                 # normalize + add reward cols
+#     ./venv/bin/python migrate_data.py --recompute     # reclassify + recompute rewards
+#     ./venv/bin/python migrate_data.py --dry-run       # show what would change
+#     ./venv/bin/python migrate_data.py --backup        # keep *.csv.bak copies
 
 from __future__ import annotations
 
@@ -34,6 +32,8 @@ from storage import apply_cumulative_rewards, normalise_row, read_rows, row_time
 
 BASE = Path(__file__).parent
 DEFAULT_DATA_DIR = BASE / "data" / "sessions"
+
+DESCRIPTION = "Migrate/normalize collected session CSVs to the current schema."
 
 
 def parse_timestamp(value: str | None) -> datetime | None:
@@ -104,7 +104,7 @@ def migrate_file(
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(description=DESCRIPTION)
     parser.add_argument(
         "paths",
         nargs="*",

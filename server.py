@@ -99,8 +99,8 @@ def _has_active_players(now: float) -> bool:
     return False
 
 
+# Best-effort cumulative reward for an existing session CSV.
 def _current_cumulative_reward(session_id: str) -> float:
-    """Best-effort cumulative reward for an existing session CSV."""
     path = _csv_path(session_id)
     if not path.exists():
         return 0.0
@@ -344,7 +344,7 @@ NO_CACHE_HEADERS = {"Cache-Control": "no-cache"}
 
 @app.exception_handler(404)
 async def not_found_handler(request: Request, exc: HTTPException):
-    """Return the themed 404 page for browser routes, JSON for API routes."""
+    # Return the themed 404 page for browser routes, JSON for API routes.
     path = request.url.path
     if path == "/api" or path.startswith("/api/"):
         return JSONResponse(

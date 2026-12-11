@@ -1,17 +1,16 @@
-"""CSV schema and helpers for Flood-It session logs.
-
-The session CSV format is:
-
-    session_id, timestamp, board, moves_left, action, next_board,
-    next_moves_left, reward, was_solved, action_classification,
-    cumulative_reward, time
-
-``reward`` is the reward received for that action (derived from its
-classification). ``cumulative_reward`` is the running total up to and
-including that timestep. ``time`` is the elapsed milliseconds since the
-session started (the frontend ``t_ms`` value).  For legacy files it is
-reconstructed from the wall-clock timestamps during migration.
-"""
+# CSV schema and helpers for Flood-It session logs.
+#
+# The session CSV format is:
+#
+#     session_id, timestamp, board, moves_left, action, next_board,
+#     next_moves_left, reward, was_solved, action_classification,
+#     cumulative_reward, time
+#
+# reward is the reward received for that action (derived from its
+# classification). cumulative_reward is the running total up to and including
+# that timestep. time is the elapsed milliseconds since the session started
+# (the frontend t_ms value). For legacy files it is reconstructed from the
+# wall-clock timestamps during migration.
 
 from __future__ import annotations
 
@@ -43,8 +42,8 @@ def to_int(value, default: int = 0) -> int:
         return default
 
 
+# Return the session-relative time in milliseconds for a CSV row.
 def row_time(row: dict, fallback: int = 0) -> int:
-    """Return the session-relative time in milliseconds for a CSV row."""
     for key in ("time", "t_ms", "timestep"):
         raw = row.get(key)
         if raw in (None, ""):
@@ -63,14 +62,13 @@ def _to_float(value, default: float = 0.0) -> float:
         return default
 
 
+# Return a row in the current schema, classifying it if necessary.
+#
+# reward is derived from the (stored or computed) classification using the
+# current reward configuration, so reward tuning applies to old data too.
+# cumulative_reward is preserved when present; use apply_cumulative_rewards to
+# recompute it for an ordered row list.
 def normalise_row(row: dict, index: int = 0) -> dict:
-    """Return a row in the current schema, classifying it if necessary.
-
-    ``reward`` is derived from the (stored or computed) classification using the
-    current reward configuration, so reward tuning applies to old data too.
-    ``cumulative_reward`` is preserved when present; use
-    :func:`apply_cumulative_rewards` to recompute it for an ordered row list.
-    """
     board = row.get("board") or ""
     next_board = row.get("next_board") or ""
 
@@ -109,8 +107,8 @@ def normalise_row(row: dict, index: int = 0) -> dict:
     }
 
 
+# Fill cumulative_reward as a running total over ordered rows.
 def apply_cumulative_rewards(rows: list[dict]) -> list[dict]:
-    """Fill ``cumulative_reward`` as a running total over ordered rows."""
     total = 0.0
     for row in rows:
         total += _to_float(row.get("reward"), 0.0)

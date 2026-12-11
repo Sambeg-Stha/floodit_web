@@ -1,38 +1,37 @@
-"""Move classification for the Flood-It reward function.
-
-Every logged transition (``board`` -> ``action`` -> ``next_board``) is tagged
-with *all* of the categories that apply.  The classification is written to the
-``action_classification`` CSV column and is intended to be the first building
-block of the reward function.
-
-Definitions
------------
-flooded region
-    The connected group of cells containing the top-left cell that all share
-    the top-left cell's colour.  In Flood-It this is exactly the region the
-    player controls, so it can be reconstructed from a board string alone.
-
-boundary cells
-    Unflooded cells that are orthogonally adjacent to the flooded region (the
-    frontier).  The count is taken on the board *after* the move.
-
-new cells
-    Increase in the size of the flooded region caused by the move.
-
-Categories
-----------
-1. ``no board coverage``                 the move floods 0 new cells
-2. ``boundary < 3``                      fewer than 3 frontier cells remain
-3. ``flooding 1 or 2 cells``             the move floods 1 or 2 new cells
-4. ``flooding more than 2 cells``        the move floods more than 2 new cells
-5. ``boundary > 3``                      more than 3 frontier cells remain
-6. ``solving board``                     the move floods the entire board
-7. ``running out of moves``              the move uses the last move, unsolved
-
-A move can match several categories (for example a big final move is both
-``flooding more than 2 cells`` and ``solving board``), so the CSV value joins
-the matching labels with ``" | "``.
-"""
+# Move classification for the Flood-It reward function.
+#
+# Every logged transition (board -> action -> next_board) is tagged with all
+# of the categories that apply. The classification is written to the
+# action_classification CSV column and is intended to be the first building
+# block of the reward function.
+#
+# Definitions
+# -----------
+# flooded region
+#     The connected group of cells containing the top-left cell that all share
+#     the top-left cell's colour. In Flood-It this is exactly the region the
+#     player controls, so it can be reconstructed from a board string alone.
+#
+# boundary cells
+#     Unflooded cells that are orthogonally adjacent to the flooded region
+#     (the frontier). The count is taken on the board after the move.
+#
+# new cells
+#     Increase in the size of the flooded region caused by the move.
+#
+# Categories
+# ----------
+# 1. no board coverage              the move floods 0 new cells
+# 2. boundary < 3                   fewer than 3 frontier cells remain
+# 3. flooding 1 or 2 cells          the move floods 1 or 2 new cells
+# 4. flooding more than 2 cells     the move floods more than 2 new cells
+# 5. boundary > 3                   more than 3 frontier cells remain
+# 6. solving board                  the move floods the entire board
+# 7. running out of moves           the move uses the last move, unsolved
+#
+# A move can match several categories (for example a big final move is both
+# flooding more than 2 cells and solving board), so the CSV value joins the
+# matching labels with " | ".
 
 from __future__ import annotations
 
@@ -83,16 +82,16 @@ REWARD_VALUES: dict[str, float] = {
 REWARD_COMBINE = "sum"
 
 
+# Return the square side length of an encoded board.
 def board_dimensions(board_code: str) -> int:
-    """Return the square side length of an encoded board."""
     n = isqrt(len(board_code))
     if n == 0 or n * n != len(board_code):
         raise ValueError(f"Board code length {len(board_code)} is not a square")
     return n
 
 
+# Decode a row-major board string (one digit per cell) into a matrix.
 def decode_board(board_code: str) -> list[list[int]]:
-    """Decode a row-major board string (one digit per cell) into a matrix."""
     n = board_dimensions(board_code)
     return [
         [int(board_code[row * n + col]) for col in range(n)]
@@ -100,11 +99,9 @@ def decode_board(board_code: str) -> list[list[int]]:
     ]
 
 
+# Return the flooded region as a boolean matrix.
+# The flooded region is the monochromatic component containing (0, 0).
 def flooded_mask(board: list[list[int]]) -> list[list[bool]]:
-    """Return the flooded region as a boolean matrix.
-
-    The flooded region is the monochromatic component containing ``(0, 0)``.
-    """
     n = len(board)
     color = board[0][0]
     mask = [[False] * n for _ in range(n)]
@@ -131,8 +128,8 @@ def count_cells(mask: list[list[bool]]) -> int:
     return sum(1 for row in mask for cell in row if cell)
 
 
+# Count unflooded cells orthogonally adjacent to the flooded region.
 def boundary_cell_count(board: list[list[int]], mask: list[list[bool]]) -> int:
-    """Count unflooded cells orthogonally adjacent to the flooded region."""
     n = len(board)
     frontier: set[tuple[int, int]] = set()
 
@@ -148,19 +145,17 @@ def boundary_cell_count(board: list[list[int]], mask: list[list[bool]]) -> int:
     return len(frontier)
 
 
+# Return labels in the canonical category order, without duplicates.
 def ordered_labels(labels) -> list[str]:
-    """Return labels in the canonical category order, without duplicates."""
     wanted = set(labels)
     return [label for label in ACTION_CLASSIFICATIONS if label in wanted]
 
 
+# Return the reward for a set of classification labels.
+#
+# Uses REWARD_VALUES for per-label amounts and REWARD_COMBINE to combine when
+# multiple labels apply. Unknown labels contribute 0.0.
 def reward_for_labels(labels: list[str] | tuple[str, ...]) -> float:
-    """Return the reward for a set of classification labels.
-
-    Uses :data:`REWARD_VALUES` for per-label amounts and
-    :data:`REWARD_COMBINE` to combine when multiple labels apply.
-    Unknown labels contribute 0.0.
-    """
     if not labels:
         return 0.0
 
@@ -174,8 +169,8 @@ def reward_for_labels(labels: list[str] | tuple[str, ...]) -> float:
     return float(sum(values))
 
 
+# Return reward for a stored "label | label" classification string.
 def reward_for_classification(action_classification: str) -> float:
-    """Return reward for a stored ``"label | label"`` classification string."""
     labels = [
         label.strip()
         for label in (action_classification or "").split(CLASSIFICATION_SEPARATOR)
@@ -184,34 +179,32 @@ def reward_for_classification(action_classification: str) -> float:
     return reward_for_labels(labels)
 
 
+# Classify one board -> next_board transition.
+#
+# Parameters
+# ----------
+# board_code:
+#     Row-major board string before the action.
+# next_board_code:
+#     Row-major board string after the action.
+# next_moves_left:
+#     Moves remaining after the action. 0 adds the "running out of moves"
+#     label when the board is not solved.
+# solved:
+#     Optional explicit solved flag. When omitted, solved is inferred from
+#     next_board_code (every cell flooded).
+#
+# Returns
+# -------
+# dict
+#     labels, action_classification and the supporting metrics
+#     (flooded_before, flooded_after, new_cells, boundary_cells, solved).
 def classify_transition(
     board_code: str,
     next_board_code: str,
     next_moves_left: int | None = None,
     solved: bool | None = None,
 ) -> dict:
-    """Classify one ``board -> next_board`` transition.
-
-    Parameters
-    ----------
-    board_code:
-        Row-major board string before the action.
-    next_board_code:
-        Row-major board string after the action.
-    next_moves_left:
-        Moves remaining after the action.  ``0`` adds the
-        ``running out of moves`` label when the board is not solved.
-    solved:
-        Optional explicit solved flag.  When omitted, solved is inferred from
-        ``next_board_code`` (every cell flooded).
-
-    Returns
-    -------
-    dict
-        ``labels``, ``action_classification`` and the supporting metrics
-        (``flooded_before``, ``flooded_after``, ``new_cells``,
-        ``boundary_cells``, ``solved``).
-    """
     before = decode_board(board_code)
     after = decode_board(next_board_code)
 
